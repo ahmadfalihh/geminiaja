@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gemini TTS Batch Processor</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #1a202c; }
+        ::-webkit-scrollbar-thumb { background: #4a5568; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #718096; }
+        .status-badge { padding: 0.25rem 0.75rem; border-radius: 9999px; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+        .file-input-button { cursor: pointer; padding: 0.5rem 1rem; border-radius: 0.375rem; background-color: #4a5568; color: white; transition: background-color 0.2s; }
+        .file-input-button:hover { background-color: #718096; }
+        .shake { animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-200 flex items-center justify-center min-h-screen">
+
+    <div class="w-full max-w-6xl mx-auto bg-gray-800 rounded-xl shadow-2xl p-6 md:p-8 my-8">
+        
+        <!-- API Key Input -->
+        <div id="api-key-section" class="mb-4 p-3 bg-yellow-900/50 border border-yellow-700 rounded-lg">
+             <div class="flex justify-between items-center mb-2">
+                 <label for="api-key-input" class="block text-sm font-medium text-yellow-200">Masukkan Gemini API Key Anda</label>
+                 <a href="https://aistudio.google.com/app/apikey" target="_blank" class="text-xs text-blue-400 hover:underline">Dapatkan API Key di sini</a>
+             </div>
+            <div class="flex flex-col sm:flex-row gap-2">
+                <input type="password" id="api-key-input" class="flex-grow bg-gray-700 border border-gray-600 text-white text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2" placeholder="•••••••••••••••••••••••••••••••••••">
+                <button id="save-key-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg transition-colors text-sm">Simpan Key</button>
+            </div>
+        </div>
+
+        <div id="error-box" class="bg-red-900 border-l-4 border-red-500 text-red-100 p-4 mb-6 rounded-lg shadow-lg hidden" role="alert">
+            <div class="flex">
+                <div class="py-1"><svg class="fill-current h-6 w-6 text-red-500 mr-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M2.93 17.07A10 10 0 1 1 17.07 2.93 10 10 0 0 1 2.93 17.07zM9 5v6h2V5H9zm0 8h2v2H9v-2z"/></svg></div>
+                <div>
+                    <p class="font-bold text-lg">Error Terdeteksi!</p>
+                    <p id="error-message" class="text-sm">Pesan error detail akan muncul di sini.</p>
+                     <button id="close-error-btn" class="text-sm mt-2 text-red-200 underline hover:text-white">Tutup</button>
+                </div>
+            </div>
+        </div>
+
+        <header class="mb-6 text-center">
+            <h1 class="text-3xl font-bold text-white">Gemini Text-to-Speech Batch Processor</h1>
+            <p class="text-gray-400 mt-2">
+                Pilih suara & gaya, unggah CSV (kolom "Teks"), dan pilih format output.
+                <br>
+                <a href="#" id="download-mockup-btn" class="text-sm text-blue-400 hover:text-blue-500 hover:underline">Unduh Contoh Format CSV</a>
+            </p>
+        </header>
+
+        <div class="flex flex-col xl:flex-row items-center justify-between gap-4 mb-6 p-4 bg-gray-900/50 rounded-lg">
+            <div class="flex flex-wrap items-center gap-3 w-full">
+                <!-- Voice Selection -->
+                <div class="flex-grow min-w-[150px]">
+                     <label for="voice-select" class="sr-only">Pilih Suara</label>
+                     <select id="voice-select" class="w-full bg-gray-700 border border-gray-600 text-white text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2.5">
+                         <!-- Voice options will be populated by JS -->
+                     </select>
+                </div>
+                <!-- Style Selection -->
+                 <div class="flex-grow min-w-[200px]">
+                     <label for="style-prompt-select" class="sr-only">Pilih Gaya Suara</label>
+                     <select id="style-prompt-select" class="w-full bg-gray-700 border border-gray-600 text-white text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2.5">
+                         <option selected value="Normal">Suara Normal</option>
+                         <option value="narator film dokumenter">Narator Dokumenter</option>
+                         <option value="bersemangat dan ceria">Bersemangat & Ceria</option>
+                         <option value="berbisik dan misterius">Berbisik Misterius</option>
+                         <option value="robotik">Robotik</option>
+                         <option value="sedih dan melankolis">Sedih & Melankolis</option>
+                         <option value="pembawa berita yang tegas">Pembawa Berita</option>
+                         <option value="marah dan berapi-api">Marah & Tegas</option>
+                         <option value="custom">-- Gaya Sendiri --</option>
+                     </select>
+                     <input type="text" id="custom-style-prompt" class="w-full bg-gray-700 border border-gray-600 text-white text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2.5 mt-2 hidden" placeholder="Ketik gaya custom di sini...">
+                 </div>
+                 <div class="flex items-center gap-3">
+                     <label for="csv-file" class="file-input-button">
+                         <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block mr-2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                         <span>Pilih CSV</span>
+                     </label>
+                     <input type="file" id="csv-file" class="hidden" accept=".csv">
+                     <span id="file-name" class="text-gray-400 italic text-sm">Tidak ada file</span>
+                 </div>
+                 <div class="flex items-center gap-2">
+                     <button id="start-queue-btn" class="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 disabled:cursor-not-allowed text-white font-bold py-2 px-6 rounded-lg transition-all duration-200 flex items-center justify-center shadow-md" disabled>
+                         <span id="start-icon-container">
+                             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mr-2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                         </span>
+                         <span id="start-btn-text">Mulai Antrian</span>
+                     </button>
+                     <select id="format-select" class="bg-gray-700 border border-gray-600 text-white text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2.5">
+                         <option value="wav">WAV</option>
+                         <option value="mp3" selected>MP3</option>
+                     </select>
+                     <button id="download-all-btn" class="bg-green-600 hover:bg-green-700 disabled:bg-gray-600 disabled:cursor-not-allowed text-white font-bold py-2 px-6 rounded-lg transition-all duration-200 flex items-center justify-center shadow-md" disabled>
+                         <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mr-2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                         <span>Unduh Semua</span>
+                     </button>
+                 </div>
+            </div>
+        </div>
+
+        <div class="w-full bg-gray-700 rounded-full h-3 mb-4 hidden" id="progress-bar-container">
+            <div id="progress-bar" class="bg-blue-600 h-3 rounded-full transition-all duration-300 ease-in-out" style="width: 0%"></div>
+        </div>
+
+        <div class="w-full bg-gray-900/50 rounded-lg overflow-hidden">
+            <div class="h-96 overflow-y-auto">
+                <table class="w-full text-sm text-left text-gray-300">
+                    <thead class="text-xs text-gray-400 uppercase bg-gray-700 sticky top-0">
+                        <tr>
+                            <th scope="col" class="px-4 py-3 w-16 text-center">No.</th>
+                            <th scope="col" class="px-6 py-3">Teks Original</th>
+                            <th scope="col" class="px-6 py-3 w-40 text-center">Status</th>
+                            <th scope="col" class="px-6 py-3 w-32 text-center">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="task-table-body">
+                        <tr><td colspan="4" class="text-center py-16 text-gray-500">Masukkan API Key dan unggah file CSV untuk memulai.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <audio id="audio-player" class="hidden"></audio>
+
+    <script type="module">
+        // --- CONSTANTS ---
+        const PREBUILT_VOICES = {
+            "Kore": "Kore (Tegas)", "Puck": "Puck (Ceria)", "Charon": "Charon (Informatif)", "Zephyr": "Zephyr (Cerah)", "Fenrir": "Fenrir (Bersemangat)", "Leda": "Leda (Muda)", "Orus": "Orus (Tegas)", "Aoede": "Aoede (Santai)", "Callirrhoe": "Callirrhoe (Ramah)", "Autonoe": "Autonoe (Cerah)", "Enceladus": "Enceladus (Lirih)", "Iapetus": "Iapetus (Jelas)", "Umbriel": "Umbriel (Ramah)", "Algieba": "Algieba (Halus)", "Despina": "Despina (Halus)", "Erinome": "Erinome (Jelas)", "Algenib": "Algenib (Serak)", "Rasalgethi": "Rasalgethi (Informatif)", "Laomedeia": "Laomedeia (Ceria)", "Achernar": "Achernar (Lembut)", "Alnilam": "Alnilam (Tegas)", "Schedar": "Schedar (Datar)", "Gacrux": "Gacrux (Dewasa)", "Pulcherrima": "Pulcherrima (Langsung)", "Achird": "Achird (Bersahabat)", "Zubenelgenubi": "Zubenelgenubi (Kasual)", "Vindemiatrix": "Vindemiatrix (Lembut)", "Sadachbia": "Sadachbia (Hidup)", "Sadaltager": "Sadaltager (Berpengetahuan)", "Sulafat": "Sulafat (Hangat)"
+        };
+
+        // --- DOM ELEMENTS ---
+        const apiKeyInput = document.getElementById('api-key-input');
+        const saveKeyBtn = document.getElementById('save-key-btn');
+        const apiKeySection = document.getElementById('api-key-section');
+        const fileInput = document.getElementById('csv-file');
+        const fileNameDisplay = document.getElementById('file-name');
+        const startQueueBtn = document.getElementById('start-queue-btn');
+        const downloadAllBtn = document.getElementById('download-all-btn');
+        const tableBody = document.getElementById('task-table-body');
+        const audioPlayer = document.getElementById('audio-player');
+        const startBtnText = document.getElementById('start-btn-text');
+        const startIconContainer = document.getElementById('start-icon-container');
+        const downloadMockupBtn = document.getElementById('download-mockup-btn');
+        const voiceSelect = document.getElementById('voice-select');
+        const styleSelect = document.getElementById('style-prompt-select');
+        const customStyleInput = document.getElementById('custom-style-prompt');
+        const errorBox = document.getElementById('error-box');
+        const errorMessage = document.getElementById('error-message');
+        const closeErrorBtn = document.getElementById('close-error-btn');
+        const formatSelect = document.getElementById('format-select');
+        const progressBarContainer = document.getElementById('progress-bar-container');
+        const progressBar = document.getElementById('progress-bar');
+
+        // --- STATE ---
+        let tasks = [];
+        let isProcessing = false;
+        let stopRequested = false;
+        let currentAudioPlaying = null;
+        let geminiApiKey = '';
+
+        // --- INITIALIZATION ---
+        function initialize() {
+            populateVoiceOptions();
+            loadApiKey();
+            setupEventListeners();
+        }
+
+        function populateVoiceOptions() {
+            voiceSelect.innerHTML = Object.entries(PREBUILT_VOICES)
+                .map(([value, text]) => `<option value="${value}">${text}</option>`)
+                .join('');
+        }
+        
+        function loadApiKey() {
+            geminiApiKey = localStorage.getItem('geminiTtsApiKey');
+            if(geminiApiKey) {
+                apiKeyInput.value = geminiApiKey;
+                apiKeySection.classList.remove('bg-yellow-900/50', 'border-yellow-700');
+                apiKeySection.classList.add('bg-green-900/50', 'border-green-700');
+            }
+            updateStartButtonState();
+        }
+
+        // --- EVENT LISTENERS ---
+        function setupEventListeners() {
+            saveKeyBtn.addEventListener('click', saveApiKey);
+            fileInput.addEventListener('change', handleFileSelect);
+            startQueueBtn.addEventListener('click', toggleQueueProcessing);
+            downloadAllBtn.addEventListener('click', downloadAllAsZip);
+            tableBody.addEventListener('click', handleTableClick);
+            downloadMockupBtn.addEventListener('click', handleMockupDownload);
+            styleSelect.addEventListener('change', () => customStyleInput.classList.toggle('hidden', styleSelect.value !== 'custom'));
+            closeErrorBtn.addEventListener('click', () => errorBox.style.display = 'none');
+            audioPlayer.onpause = audioPlayer.onended = () => {
+                 if(audioPlayer.paused) {
+                     currentAudioPlaying = null;
+                     renderTable();
+                 }
+            };
+        }
+        
+        // --- API KEY MANAGEMENT ---
+        function saveApiKey() {
+            geminiApiKey = apiKeyInput.value.trim();
+            if (geminiApiKey) {
+                localStorage.setItem('geminiTtsApiKey', geminiApiKey);
+                apiKeySection.classList.remove('bg-yellow-900/50', 'border-yellow-700');
+                apiKeySection.classList.add('bg-green-900/50', 'border-green-700');
+                 apiKeySection.querySelector('label').textContent = 'Gemini API Key Disimpan!';
+            } else {
+                localStorage.removeItem('geminiTtsApiKey');
+                 apiKeySection.classList.add('bg-yellow-900/50', 'border-yellow-700');
+                apiKeySection.classList.remove('bg-green-900/50', 'border-green-700');
+                 apiKeySection.querySelector('label').textContent = 'Masukkan Gemini API Key Anda';
+            }
+            updateStartButtonState();
+        }
+
+        // --- FILE HANDLING ---
+        function handleFileSelect(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            fileNameDisplay.textContent = file.name;
+            fileNameDisplay.classList.remove('italic', 'text-gray-400');
+            fileNameDisplay.classList.add('font-medium', 'text-white');
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                if (parseCSV(e.target.result)) {
+                    renderTable();
+                    updateStartButtonState();
+                    downloadAllBtn.disabled = true;
+                    progressBar.style.width = '0%';
+                    progressBarContainer.style.display = 'none';
+                } else {
+                    fileInput.value = '';
+                    fileNameDisplay.textContent = 'File tidak valid. Pilih lagi.';
+                    fileNameDisplay.classList.add('italic', 'text-red-400');
+                    tasks = [];
+                    renderTable();
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function parseCSV(csvText) {
+            tasks = [];
+            const rows = csvText.split(/\r?\n/).filter(row => row.trim() !== '');
+            if (rows.length < 2) {
+                showError("File CSV kosong atau hanya berisi header.");
+                return false;
+            }
+
+            const header = rows[0].trim().toLowerCase().replace(/"/g, '');
+            if (header !== 'teks') {
+                showError(`Header kolom tidak valid. Harusnya "Teks", tapi ditemukan "${rows[0].trim()}".`);
+                return false;
+            }
+
+            rows.slice(1).forEach((row, index) => {
+                let text = row.trim();
+                if (text.startsWith('"') && text.endsWith('"')) {
+                    text = text.substring(1, text.length - 1).replace(/""/g, '"');
+                }
+                if (text) {
+                    tasks.push({ id: index + 1, text: text, status: 'IN QUEUE', audioData: null, sampleRate: null });
+                }
+            });
+            return true;
+        }
+
+        // --- UI & STATE ---
+        function renderTable() {
+            if (tasks.length === 0) {
+                tableBody.innerHTML = `<tr><td colspan="4" class="text-center py-16 text-gray-500">Unggah file CSV untuk melihat tugas Anda.</td></tr>`;
+                return;
+            }
+            tableBody.innerHTML = tasks.map(task => `
+                <tr class="bg-gray-800 border-b border-gray-700 hover:bg-gray-700/50">
+                    <td class="px-4 py-4 text-center font-medium text-gray-400">${task.id}</td>
+                    <td class="px-6 py-4 text-gray-200"><p class="max-w-md truncate" title="${task.text}">${task.text}</p></td>
+                    <td class="px-6 py-4 text-center">${getStatusBadge(task.status)}</td>
+                    <td class="px-6 py-4 text-center">${getAction(task)}</td>
+                </tr>`).join('');
+        }
+
+        function getStatusBadge(status) {
+            const styles = {
+                'IN QUEUE': 'bg-yellow-900 text-yellow-300', 'PROCESSING': 'bg-blue-900 text-blue-300 animate-pulse', 'DONE': 'bg-green-900 text-green-300', 'FAILED': 'bg-red-900 text-red-300', 'STOPPED': 'bg-gray-600 text-gray-300'
+            };
+            return `<span class="status-badge ${styles[status] || 'bg-gray-700 text-gray-300'}">${status}</span>`;
+        }
+
+        function getAction(task) {
+            if (task.status === 'DONE') {
+                const isPlaying = currentAudioPlaying === task.id;
+                return `
+                <div class="flex items-center justify-center gap-2">
+                    <button data-task-id="${task.id}" class="listen-btn bg-blue-600 hover:bg-blue-700 text-white p-2 rounded-full transition-transform transform hover:scale-110" title="Dengarkan">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" class="pointer-events-none">
+                            ${isPlaying ? '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>' : '<polygon points="5 3 19 12 5 21 5 3"></polygon>'}
+                        </svg>
+                    </button>
+                    <button data-task-id="${task.id}" class="download-btn bg-gray-600 hover:bg-gray-700 text-white p-2 rounded-full transition-transform transform hover:scale-110" title="Unduh">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="pointer-events-none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    </button>
+                </div>`;
+            }
+            return `<span class="text-gray-500">-</span>`;
+        }
+        
+        function showError(message) {
+             errorMessage.textContent = message;
+             errorBox.style.display = 'block';
+        }
+
+        // --- CORE LOGIC ---
+        function toggleQueueProcessing() {
+            if (isProcessing) {
+                stopRequested = true;
+                startBtnText.textContent = 'Menghentikan...';
+                startQueueBtn.disabled = true;
+            } else {
+                startQueueProcessing();
+            }
+        }
+        
+        async function startQueueProcessing() {
+            if (isProcessing || !geminiApiKey) {
+                 if (!geminiApiKey) {
+                     showError("API Key Gemini belum dimasukkan. Silakan masukkan kunci Anda di atas.");
+                     apiKeySection.classList.add('shake');
+                     setTimeout(() => apiKeySection.classList.remove('shake'), 500);
+                 }
+                return;
+            }
+            
+            errorBox.style.display = 'none';
+            progressBarContainer.style.display = 'block';
+            isProcessing = true;
+            stopRequested = false;
+            setUiLock(true);
+            updateStartButtonUI();
+
+            for (const task of tasks) {
+                if (stopRequested) break;
+                if (['IN QUEUE', 'STOPPED', 'FAILED'].includes(task.status)) {
+                    try {
+                        updateTaskStatus(task.id, 'PROCESSING');
+                        const audioResult = await generateAudio(task.text, styleSelect.value, customStyleInput.value, voiceSelect.value);
+                        task.audioData = audioResult.audioContent;
+                        task.sampleRate = audioResult.sampleRate;
+                        updateTaskStatus(task.id, 'DONE');
+                    } catch (error) {
+                        console.error(`Gagal memproses tugas ${task.id}:`, error);
+                        showError(`Tugas ${task.id}: ${error.message}`);
+                        updateTaskStatus(task.id, 'FAILED');
+                    }
+                }
+            }
+            
+            tasks.forEach(t => {
+                if (t.status === 'PROCESSING' || (stopRequested && t.status === 'IN QUEUE')) {
+                    updateTaskStatus(t.id, 'STOPPED');
+                }
+            });
+
+            isProcessing = false;
+            setUiLock(false);
+            updateStartButtonUI();
+        }
+
+        function updateTaskStatus(taskId, newStatus) {
+            const task = tasks.find(t => t.id === taskId);
+            if (task) {
+                task.status = newStatus;
+                renderTable();
+                updateProgressBar();
+                checkQueueCompletion();
+            }
+        }
+        
+        function checkQueueCompletion() {
+            const doneTasks = tasks.filter(task => task.status === 'DONE').length;
+            downloadAllBtn.disabled = doneTasks === 0 || isProcessing;
+        }
+
+        function updateProgressBar() {
+            if (tasks.length === 0) return;
+            const completedTasks = tasks.filter(t => ['DONE', 'FAILED', 'STOPPED'].includes(t.status)).length;
+            const progressPercentage = (completedTasks / tasks.length) * 100;
+            progressBar.style.width = `${progressPercentage}%`;
+        }
+        
+        function setUiLock(isLocked) {
+             fileInput.disabled = isLocked;
+             styleSelect.disabled = isLocked;
+             voiceSelect.disabled = isLocked;
+             customStyleInput.disabled = isLocked;
+             apiKeyInput.disabled = isLocked;
+             saveKeyBtn.disabled = isLocked;
+        }
+
+        // --- API CALL & AUDIO GENERATION ---
+        async function generateAudio(text, style, customStyle, voice) {
+            let finalPrompt = text;
+            let selectedStyle = style === 'custom' ? customStyle.trim() : style;
+
+            if (selectedStyle && selectedStyle !== 'Normal' && selectedStyle.trim() !== '') {
+                 finalPrompt = `Ucapkan dengan gaya ${selectedStyle}: ${text}`;
+            }
+
+            const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${geminiApiKey}`;
+
+            const payload = {
+                contents: [{ parts: [{ text: finalPrompt }] }],
+                generationConfig: {
+                    responseModalities: ["AUDIO"],
+                    speechConfig: {
+                        voiceConfig: {
+                            prebuiltVoiceConfig: { voiceName: voice }
+                        }
+                    }
+                },
+                model: "gemini-2.5-flash-preview-tts"
+            };
+
+            const response = await fetch(API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) {
+                const errorBody = await response.json();
+                const errorMessage = errorBody?.error?.message || `API request failed with status ${response.status}`;
+                throw new Error(errorMessage);
+            }
+
+            const result = await response.json();
+            const part = result?.candidates?.[0]?.content?.parts?.[0];
+            const audioData = part?.inlineData?.data;
+            const mimeType = part?.inlineData?.mimeType;
+
+            if (!audioData || !mimeType) {
+                throw new Error("Invalid audio data in API response");
+            }
+
+            const sampleRateMatch = mimeType.match(/rate=(\d+)/);
+            const sampleRate = sampleRateMatch ? parseInt(sampleRateMatch[1], 10) : 24000;
+
+            return { audioContent: audioData, sampleRate: sampleRate };
+        }
+
+        // --- AUDIO PLAYBACK & DOWNLOAD ---
+        function handleTableClick(event) {
+            const listenButton = event.target.closest('.listen-btn');
+            const downloadButton = event.target.closest('.download-btn');
+            if (listenButton) {
+                const taskId = parseInt(listenButton.dataset.taskId, 10);
+                const task = tasks.find(t => t.id === taskId);
+                if (currentAudioPlaying === taskId && !audioPlayer.paused) {
+                    audioPlayer.pause();
+                } else if (task && task.audioData) {
+                    playAudio(task);
+                    currentAudioPlaying = taskId;
+                }
+                renderTable();
+            }
+            if (downloadButton) {
+                const taskId = parseInt(downloadButton.dataset.taskId, 10);
+                const task = tasks.find(t => t.id === taskId);
+                if (task) downloadAudio(task);
+            }
+        }
+
+        async function playAudio(task) {
+            const blob = await createAudioBlob(task);
+            const audioUrl = URL.createObjectURL(blob);
+            audioPlayer.src = audioUrl;
+            audioPlayer.play();
+        }
+
+        async function downloadAudio(task) {
+            const blob = await createAudioBlob(task);
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${generateFileName(task.text)}.${formatSelect.value}`;
+            document.body.appendChild(a);
+            a.click();
+            URL.revokeObjectURL(url);
+            a.remove();
+        }
+
+        async function downloadAllAsZip() {
+            const zip = new JSZip();
+            const doneTasks = tasks.filter(task => task.status === 'DONE');
+            if (doneTasks.length === 0) return;
+
+            const btnSpan = downloadAllBtn.querySelector('span');
+            const originalText = btnSpan.textContent;
+            downloadAllBtn.disabled = true;
+            
+            let count = 0;
+            for (const task of doneTasks) {
+                count++;
+                btnSpan.textContent = `Zip... (${count}/${doneTasks.length})`;
+                const blob = await createAudioBlob(task);
+                zip.file(`${generateFileName(task.text)}.${formatSelect.value}`, blob);
+            }
+
+            const content = await zip.generateAsync({ type: "blob" });
+            const url = URL.createObjectURL(content);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'gemini_tts_batch_audio.zip';
+            document.body.appendChild(a);
+            a.click();
+            URL.revokeObjectURL(url);
+            a.remove();
+            
+            downloadAllBtn.disabled = false;
+            btnSpan.textContent = originalText;
+        }
+
+        // --- MOCKUP DOWNLOAD ---
+        function handleMockupDownload(event) {
+             event.preventDefault();  
+             const csvContent = `Teks\n"Di jantung hutan tropis yang lebat, kehidupan berlangsung dalam ritme yang tak terlihat oleh mata manusia."\n"Selamat pagi semuanya! Semoga hari ini penuh dengan kebahagiaan dan tawa!"\n"Dengarkan baik-baik, karena aku hanya akan mengatakan ini sekali saja."\n"Analisis data selesai. Probabilitas keberhasilan adalah sembilan puluh tujuh koma tiga persen."\n"Hujan turun membasahi jendela, sama seperti air mata yang tak pernah berhenti mengalir di pipiku."`;
+             const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+             const url = URL.createObjectURL(blob);
+             const a = document.createElement('a');
+             a.href = url;
+             a.download = 'contoh_format_tts.csv';
+             document.body.appendChild(a);
+             a.click();
+             URL.revokeObjectURL(url);
+             a.remove();
+        }
+
+        // --- UTILITY FUNCTIONS ---
+        function generateFileName(text) {
+            const sanitized = text.replace(/[^\w\s]/gi, '').toLowerCase();
+            return sanitized.split(/\s+/).slice(0, 5).join('_') || 'audio';
+        }
+
+        async function createAudioBlob(task) {
+            const format = formatSelect.value;
+            if (format === 'mp3') {
+                return createMp3Blob(task.audioData, task.sampleRate);
+            }
+            return createWavBlob(task.audioData, task.sampleRate);
+        }
+
+        function base64ToArrayBuffer(base64) {
+            const binaryString = window.atob(base64);
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) bytes[i] = binaryString.charCodeAt(i);
+            // The API returns signed 16-bit PCM, so we create an Int16Array
+            return new Int16Array(bytes.buffer);
+        }
+
+        function createMp3Blob(base64Data, sampleRate) {
+            const pcmData = base64ToArrayBuffer(base64Data);
+            const kbps = 128; 
+            const mp3encoder = new lamejs.Mp3Encoder(1, sampleRate, kbps);
+            const mp3Data = [];
+            const sampleBlockSize = 1152;
+            for (let i = 0; i < pcmData.length; i += sampleBlockSize) {
+                const sampleChunk = pcmData.subarray(i, i + sampleBlockSize);
+                const mp3buf = mp3encoder.encodeBuffer(sampleChunk);
+                if (mp3buf.length > 0) mp3Data.push(new Uint8Array(mp3buf));
+            }
+            const mp3buf = mp3encoder.flush();
+            if (mp3buf.length > 0) mp3Data.push(new Uint8Array(mp3buf));
+            return new Blob(mp3Data, { type: 'audio/mpeg' });
+        }
+
+        function createWavBlob(base64Data, sampleRate) {
+            const pcmData = base64ToArrayBuffer(base64Data);
+            const numChannels = 1, bitsPerSample = 16;
+            const byteRate = sampleRate * numChannels * bitsPerSample / 8;
+            const blockAlign = numChannels * bitsPerSample / 8;
+            const dataSize = pcmData.length * pcmData.BYTES_PER_ELEMENT;
+            const buffer = new ArrayBuffer(44 + dataSize);
+            const view = new DataView(buffer);
+
+            function writeString(view, offset, string) {
+                for (let i = 0; i < string.length; i++) view.setUint8(offset + i, string.charCodeAt(i));
+            }
+
+            writeString(view, 0, 'RIFF');
+            view.setUint32(4, 36 + dataSize, true);
+            writeString(view, 8, 'WAVE');
+            writeString(view, 12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, numChannels, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, byteRate, true);
+            view.setUint16(32, blockAlign, true);
+            view.setUint16(34, bitsPerSample, true);
+            writeString(view, 36, 'data');
+            view.setUint32(40, dataSize, true);
+            new Int16Array(buffer, 44).set(pcmData);
+
+            return new Blob([view], { type: 'audio/wav' });
+        }
+
+        function updateStartButtonState() {
+             const hasApiKey = !!geminiApiKey;
+             const hasTasks = tasks.length > 0;
+             const hasUnprocessed = tasks.some(t => ['IN QUEUE', 'STOPPED', 'FAILED'].includes(t.status));
+             
+             if (hasTasks && !hasUnprocessed) {
+                 startBtnText.textContent = 'Selesai';
+                 startQueueBtn.disabled = true;
+             } else {
+                 startBtnText.textContent = 'Mulai Antrian';
+                 startQueueBtn.disabled = !hasApiKey || !hasTasks;
+             }
+        }
+        
+        function updateStartButtonUI() {
+            if (isProcessing) {
+                startQueueBtn.disabled = false;
+                startQueueBtn.classList.remove('bg-blue-600', 'hover:bg-blue-700');
+                startQueueBtn.classList.add('bg-red-600', 'hover:bg-red-700');
+                startBtnText.textContent = 'Hentikan Proses';
+                startIconContainer.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" class="mr-2"><path d="M6 6h12v12H6z"></path></svg>`;
+            } else {
+                startQueueBtn.classList.remove('bg-red-600', 'hover:bg-red-700');
+                startQueueBtn.classList.add('bg-blue-600', 'hover:bg-blue-700');
+                startIconContainer.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mr-2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`;
+                updateStartButtonState();
+            }
+        }
+        
+        // --- START THE APP ---
+        initialize();
+
+    </script>
+</body>
+</html>
+
